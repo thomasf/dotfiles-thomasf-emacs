@@ -1849,6 +1849,13 @@ Git gutter:
     (add-hook 'haskell-mode-hook 'my-haskell-mode-hook)))
 
 
+;;;; hcl-mode
+
+(use-package hcl-mode
+  :ensure t
+  :mode (("\\.hcl\\'" . hcl-mode)))
+
+
 ;;;; highlight-indentation
 
 (use-package highlight-indentation
