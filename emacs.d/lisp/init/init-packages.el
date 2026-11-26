@@ -1536,6 +1536,12 @@ Git gutter:
   :commands git-timemachine)
 
 
+;;;; glow-view
+
+(use-package glow-view
+  :commands glow-view)
+
+
 ;;;; glsl-mode
 
 (use-package glsl-mode
@@ -1544,12 +1550,6 @@ Git gutter:
          ("\\.vert\\'" . glsl-mode)
          ("\\.frag\\'" . glsl-mode)
          ("\\.geom\\'" . glsl-mode)))
-
-
-;;;; glow-view
-
-(use-package glow-view
-  :commands glow-view)
 
 
 ;;;; gnuplot-mode
