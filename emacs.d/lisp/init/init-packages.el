@@ -2726,8 +2726,8 @@ drag the viewpoint on the image buffer that the window displays."
       (add-hook 'yaml-mode-hook #'lsp)
       (add-hook 'yaml-ts-mode-hook #'lsp))
 
-    (when (executable-find* "terraform-lsp"
-                            "https://github.com/juliosueiras/terraform-lsp")
+    (when (executable-find* "terraform-ls"
+                            "https://github.com/hashicorp/terraform-ls")
       (add-hook 'terraform-mode-hook #'lsp))
 
     (when (file-exists-p*
