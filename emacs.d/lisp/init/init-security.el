@@ -7,13 +7,14 @@
 ;; - where credentials and tokens are stored (auth-source, oauth2)
 ;; - the TLS certificate/trust database (nsm)
 ;; - the gpg passphrase prompt (epg)
+;; - transparent .age file encryption/decryption (age)
 ;; - OpenPGP signing and encryption of mail (mml2015)
 ;; - password generation (aes)
 ;;
 ;; Settings that are part of another feature stay with it:
 ;; `gnutls-algorithm-priority' in the bootstrap in init.el, the .el.gpg
-;; load suffix in init-core, smtpmail STARTTLS in init-core and
-;; `epa-mail-mode' in the mu4e block in init-org.
+;; and .el.age load suffixes in init-core, smtpmail STARTTLS in init-core
+;; and `epa-mail-mode' in the mu4e block in init-org.
 ;;
 ;; Sections are kept in alphabetical order.
 ;;
@@ -43,6 +44,16 @@
 (use-package aes
   :ensure t
   :commands (aes-insert-password))
+
+
+;;;; age
+
+(use-package age
+  :ensure t
+  :demand t
+  :config
+  (progn
+    (age-encryption-mode 1)))
 
 
 ;;;; auth-source

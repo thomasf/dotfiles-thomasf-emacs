@@ -406,7 +406,7 @@ to find a file in the chosen repository directory instead."
                                  (if (s-matches-p
                                       (rx
                                        (or (and "."
-                                                (or "md" "markdown" "org" "txt" "plu" "org.gpg")
+                                                (or "md" "markdown" "org" "txt" "plu" "org.gpg" "org.age")
                                                 eol)
                                           (and bol "elisp/" (* not-newline) (group "el" eol))
                                           (and bol "txt/" (* not-newline) (group "txt" eol))))

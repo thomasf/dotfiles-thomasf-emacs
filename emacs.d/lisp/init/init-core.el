@@ -100,6 +100,7 @@
 ;;;; lread.c
 
 (add-to-list 'load-suffixes ".el.gpg")
+(add-to-list 'load-suffixes ".el.age")
 
 
 ;;;; load-custom-file
