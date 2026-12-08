@@ -72,8 +72,8 @@
   :defer
   :init
   (progn
-    ;; In ssh sessions pinentry-auto (base/bin) would ask with curses on the
-    ;; terminal this Emacs is drawing on, so ask in the minibuffer instead.
+    ;; In ssh sessions pinentry-auto (base/cmd/pinentry-auto) would ask with
+    ;; curses on the terminal this Emacs is drawing on, so ask in the minibuffer instead.
     (when (equal (getenv "PINENTRY_USER_DATA") "tty")
       (setq epg-pinentry-mode 'loopback))))
 
@@ -109,6 +109,19 @@
   (progn
     (setq
      oauth2-token-file "~/.config-private/oauth2.plstore")))
+
+
+;;;; pinentry
+
+(use-package pinentry
+  :ensure t
+  :demand t
+  :config
+  ;; In ssh sessions allow pinentry-auto (base/cmd/pinentry-auto) to prompt in
+  ;; the Emacs minibuffer instead of opening pinentry-curses on the terminal.
+  (when (and (not noninteractive)
+             (equal (getenv "PINENTRY_USER_DATA") "tty"))
+    (pinentry-start)))
 
 
 
