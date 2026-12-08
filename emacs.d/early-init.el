@@ -1,4 +1,4 @@
-;;; early-init.el -*- lexical-binding: nil; -*-
+;;; early-init.el -*- lexical-binding: t; -*-
 (eval-and-compile
   (setq package-enable-at-startup nil
         ;; package-install-upgrade-built-in t
@@ -13,3 +13,18 @@
                             (menu-bar-lines . 0)
                             (fullscreen . nil)))
 (setenv "LSP_USE_PLISTS" "true")
+
+;; Compatibility shim for packages (e.g. age) using Emacs 31's
+;; `custom-initialize-after-file-load' on Emacs < 31.
+(unless (fboundp 'custom-initialize-after-file-load)
+  (defun custom-initialize-after-file-load (symbol value)
+    "Delay initialization of SYMBOL to VALUE until after the current file loads."
+    (if (not load-file-name)
+        (custom-initialize-set symbol value)
+      (let ((thisfile load-file-name)
+            f)
+        (setq f (lambda (file)
+                  (when (equal file thisfile)
+                    (remove-hook 'after-load-functions f)
+                    (custom-initialize-set symbol value))))
+        (add-hook 'after-load-functions f)))))
