@@ -12,12 +12,18 @@
 ;; at most the 16 ANSI colors.  COLORTERM=truecolor makes it emit the style's
 ;; exact colors, and TERM=dumb stops it from querying the terminal for its
 ;; colors.
+;;
+;; VTE_VERSION makes glow take the terminal for one with OSC 8 hyperlinks
+;; and print only the text of a link, with its URL in an escape sequence.
+;; Those become buttons, numbered and listed in a table at the end.
 
 ;;; Code:
 
 (require 'ansi-color)
 (require 'goto-addr)
 (require 'filenotify)
+(require 'url-parse)
+(require 'url-util)
 
 (defgroup glow-view nil
   "View markdown rendered by glow."
@@ -124,13 +130,21 @@ Text properties only merge into one interval when their values are
 The output is processed in a scratch buffer: it is mostly escape
 sequences, and deleting them in a buffer with undo and change hooks is
 slow."
-  (let* ((default-directory temporary-file-directory)
+  (let* ((default-directory
+          ;; Glow resolves relative links against its directory.
+          (if (and (not (file-remote-p default-directory))
+                   (file-accessible-directory-p default-directory))
+              default-directory
+            temporary-file-directory))
          (process-environment
-          (append '("TERM=dumb" "COLORTERM=truecolor") process-environment))
+          (append '("TERM=dumb" "COLORTERM=truecolor" "VTE_VERSION=7000")
+                  process-environment))
+         (dir default-directory)
          (out (generate-new-buffer " *glow-view-out*" t))
          (err (generate-new-buffer " *glow-view-err*" t)))
     (unwind-protect
-        (let ((proc (make-process
+        (let ((links nil)
+              (proc (make-process
                      :name "glow-view"
                      :buffer out
                      :stderr err
@@ -166,6 +180,7 @@ slow."
             (goto-char (point-min))
             (while (search-forward "\r" nil t)
               (replace-match ""))
+            (setq links (glow-view--buttonize-links))
             ;; Glow pads each line to the width with spaces in escape
             ;; sequences of their own, most of the output at large widths.
             ;; Drop them before parsing; the reset keeps a color from
@@ -179,6 +194,7 @@ slow."
             (goto-char (point-min))
             (while (re-search-forward "[ \t]+$" nil t)
               (replace-match ""))
+            (glow-view--insert-link-table links dir)
             (buffer-string)))
       (kill-buffer out)
       (kill-buffer err))))
@@ -188,6 +204,176 @@ slow."
     (put-text-property
      beg end 'face
      (with-memoization (gethash face glow-view--faces) face))))
+
+;;;; links
+
+(defconst glow-view--osc8-re
+  "\e\\]8;[^;\a\e]*;\\([^\a\e]*\\)\\(?:\a\\|\e\\\\\\)"
+  "Regexp for an OSC 8 hyperlink sequence; group 1 is the URL.
+An empty URL ends the hyperlink.")
+
+(defconst glow-view--sgr-re "\e\\[[0-9;]*m")
+
+(define-button-type 'glow-view-link
+  'action #'glow-view--follow-link
+  'follow-link t)
+
+(defun glow-view--link-number (n)
+  "Return N in superscript digits.
+They take a column each: glow leaves two free at the end of a line."
+  (mapconcat (lambda (c) (string (aref "⁰¹²³⁴⁵⁶⁷⁸⁹" (- c ?0))))
+             (number-to-string n) ""))
+
+(defun glow-view--buttonize-links ()
+  "Make buttons of the OSC 8 hyperlinks in glow's output in the buffer.
+Number the links whose text is not their URL after the text and return
+them in that order as (URL . TITLE).  Links to the same URL share a
+number, and the text of the first of them is the title."
+  (let ((links nil)
+        (texts nil))
+    (goto-char (point-min))
+    (while (re-search-forward glow-view--osc8-re nil t)
+      (let ((opener (match-string 0))
+            (url (match-string 1))
+            (start (match-beginning 0)))
+        (replace-match "" t t)
+        (when (and (not (string-empty-p url))
+                   (re-search-forward glow-view--osc8-re nil t)
+                   (string-empty-p (match-string 1)))
+          (replace-match "" t t)
+          (make-text-button start (point) 'type 'glow-view-link
+                            'glow-view-url url 'help-echo url)
+          (push (replace-regexp-in-string
+                 glow-view--sgr-re ""
+                 (buffer-substring-no-properties start (point)))
+                texts)
+          ;; A link broken over lines is a hyperlink on each.
+          (unless (looking-at-p (concat "\\(?:" glow-view--sgr-re "\\|[ \n]\\)*"
+                                        (regexp-quote opener)))
+            (setq texts (nreverse texts))
+            ;; Glow numbers the links in tables itself, and lists them
+            ;; under the table with the URL as the text.
+            (unless (or (equal (string-join texts) url)
+                        (string-match-p "\\[[0-9]+\\]\\'" (car (last texts))))
+              (unless (assoc url links)
+                (setq links
+                      (append links
+                              (list (cons url
+                                          (string-clean-whitespace
+                                           (string-replace
+                                            "\u00a0" " "
+                                            (string-join texts " "))))))))
+              (insert (propertize (glow-view--link-number
+                                   (1+ (seq-position links (assoc url links))))
+                                  'glow-view-link-number t)))
+            (setq texts nil)))))
+    links))
+
+(defun glow-view--link-label (url dir)
+  "Return URL as shown in the link table of a document in DIR."
+  (pcase (glow-view--link-file url)
+    (`(,file . ,target)
+     (concat (cond ((not (file-in-directory-p file dir))
+                    (abbreviate-file-name file))
+                   ((and target (file-equal-p file dir)) "")
+                   (t (file-relative-name file dir)))
+             (and target (concat "#" target))))
+    (_ url)))
+
+(defconst glow-view--link-title-width 40
+  "Widest title in the link table; longer ones are cut short.")
+
+(defun glow-view--insert-link-table (links dir)
+  "Append a table of LINKS to glow's output in the buffer.
+LINKS are (URL . TITLE), numbered from 1.  Also give the numbers in the
+text their face.  DIR is the directory glow resolved relative links
+against.  The table is laid out like the tables of glow, which
+`glow-view--table-p' knows."
+  (goto-char (point-min))
+  (let (match)
+    (while (setq match (text-property-search-forward 'glow-view-link-number t t))
+      (put-text-property (prop-match-beginning match) (prop-match-end match)
+                         'face 'shadow)))
+  (when links
+    (let* ((rows (seq-map-indexed
+                  (lambda (link i)
+                    (list (glow-view--link-number (1+ i))
+                          (truncate-string-to-width
+                           (cdr link) glow-view--link-title-width nil nil t)
+                          (glow-view--link-label (car link) dir)
+                          (car link)))
+                  links))
+           (width (lambda (n header)
+                    (apply #'max (string-width header)
+                           (mapcar (lambda (row) (string-width (nth n row)))
+                                   rows))))
+           (number-width (funcall width 0 ""))
+           (title-width (funcall width 1 "Title"))
+           (url-width (funcall width 2 "URL"))
+           (pad (lambda (string width)
+                  (concat string
+                          (make-string (- width (string-width string)) ?\s))))
+           (bar (propertize "|" 'face 'shadow)))
+      (goto-char (point-max))
+      (skip-chars-backward " \t\n")
+      (delete-region (point) (point-max))
+      (insert "\n\n   " (funcall pad "" number-width)
+              " " bar " " (propertize (funcall pad "Title" title-width)
+                                      'face 'bold)
+              " " bar " " (propertize "URL" 'face 'bold) "\n  "
+              (propertize (concat (make-string (+ number-width 2) ?-) "+"
+                                  (make-string (+ title-width 2) ?-) "+"
+                                  (make-string (+ url-width 2) ?-))
+                          'face 'shadow)
+              "\n")
+      (pcase-dolist (`(,number ,title ,label ,url) rows)
+        (insert "   " (propertize (funcall pad number number-width)
+                                  'face 'shadow)
+                " " bar " " (funcall pad title title-width)
+                " " bar " ")
+        (insert-text-button label 'type 'glow-view-link 'face 'link
+                            'glow-view-url url 'help-echo url)
+        (insert "\n")))))
+
+(defun glow-view--link-file (url)
+  "Return (FILE . TARGET) for a file URL, or nil for another URL.
+TARGET is the fragment of URL or nil."
+  (when (string-prefix-p "file://" url)
+    (let ((parsed (url-generic-parse-url url)))
+      (cons (decode-coding-string (url-unhex-string (url-filename parsed))
+                                  'utf-8)
+            (url-target parsed)))))
+
+(defun glow-view--goto-heading (target)
+  "Move to the heading that the fragment TARGET of a link names."
+  (let ((pos (save-excursion
+               (goto-char (point-min))
+               (catch 'found
+                 (while (not (eobp))
+                   (let ((line (string-trim
+                                (buffer-substring-no-properties
+                                 (line-beginning-position) (line-end-position))
+                                "[# \t]+")))
+                     (when (equal target
+                                  (string-replace
+                                   " " "-"
+                                   (replace-regexp-in-string
+                                    "[^[:alnum:] _-]" "" (downcase line))))
+                       (throw 'found (point))))
+                   (forward-line 1))))))
+    (unless pos
+      (user-error "No heading for #%s" target))
+    (push-mark)
+    (goto-char pos)))
+
+(defun glow-view--follow-link (button)
+  "Visit the file or heading, or browse the URL, that BUTTON links to."
+  (let ((url (button-get button 'glow-view-url)))
+    (pcase (glow-view--link-file url)
+      ((and `(,file . ,target) (guard (and target (file-directory-p file))))
+       (glow-view--goto-heading target))
+      (`(,file . ,_) (find-file file))
+      (_ (browse-url url)))))
 
 ;;;; keeping position
 
