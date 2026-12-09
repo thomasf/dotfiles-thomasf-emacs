@@ -4,6 +4,11 @@
         ;; package-install-upgrade-built-in t
     package-user-dir (locate-user-emacs-file (format "elpa.%d" emacs-major-version))))
 
+(setq native-comp-jit-compilation nil
+      native-comp-enable-subr-trampolines nil
+      package-native-compile nil
+      native-comp-async-report-warnings-errors nil)
+
 (setq tool-bar-mode nil
       menu-bar-mode nil
       scroll-bar-mode nil
