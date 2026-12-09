@@ -1,4 +1,4 @@
-go 1.26
+go 1.26.12
 
 module github.com/thomasf/dotfiles-thomasf-emacs/emacs.d/tool
 
